@@ -6,3 +6,5 @@ __pycache__/
 .env.*
 runs/
 .claude/worktrees/
+.build/
+.claude/settings.local.json

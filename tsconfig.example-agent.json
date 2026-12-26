@@ -1,0 +1,15 @@
+// Builds the SDK's example agent from the pinned source into .build/, leaving vendor/ unmodified.
+// The npm package does not ship the examples. Run by scripts/bootstrap.sh.
+{
+  "extends": "./vendor/typescript-sdk/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./vendor/typescript-sdk/src",
+    "outDir": "./.build/example-agent",
+    "noCheck": true,
+    "declaration": false,
+    "sourceMap": false,
+    "typeRoots": ["./node_modules/@types"]
+  },
+  "include": [],
+  "files": ["./vendor/typescript-sdk/src/examples/agent.ts"]
+}
