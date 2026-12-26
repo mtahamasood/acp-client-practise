@@ -2,18 +2,6 @@
 # Prepare the lab. Safe to run again: each step runs only when needed.
 set -euo pipefail
 
-usage() {
-  cat <<'USAGE'
-usage: scripts/bootstrap.sh [-h]
-
-  1. check node (24 or newer), npm, python3 and git
-  2. fetch the submodules under vendor/ if they are missing or not at their pins
-  3. npm ci if node_modules is missing or older than package-lock.json
-  4. build the SDK's example agent into .build/ if missing or stale
-  5. use the repo's git hooks, if .githooks/ exists
-USAGE
-}
-
 die() {
   printf 'bootstrap: %s\n' "$1" >&2
   exit 1
@@ -23,14 +11,10 @@ say() {
   printf 'bootstrap: %s\n' "$1"
 }
 
-case "${1-}" in
-  "") ;;
-  -h | --help)
-    usage
-    exit 0
-    ;;
-  *) die "unknown argument: $1 (see -h)" ;;
-esac
+if [ $# -gt 0 ]; then
+  echo "usage: scripts/bootstrap.sh" >&2
+  exit 2
+fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

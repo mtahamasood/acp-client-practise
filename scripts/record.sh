@@ -17,7 +17,6 @@ if [ ! -f "$agent" ]; then
   exit 1
 fi
 runs="${LAB_RUNS_DIR:-$root/runs}"
-[[ "$runs" = /* ]] || runs="$PWD/$runs" # the client may start the tap in another folder
 
 exec node "$root/client/main.ts" "$@" -- \
   node "$root/tap/main.ts" --trace "$runs/$name.jsonl" -- node "$agent"

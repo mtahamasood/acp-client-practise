@@ -27,10 +27,18 @@ e2e() (
   done
 )
 
+# `node --test` also passes when it finds no test.
+unit() {
+  local out
+  out="$(node --test "tests/**/*.test.ts")" || { echo "$out"; return 1; }
+  echo "$out"
+  grep -qE '^(#|ℹ) tests [1-9]' <<<"$out" || { echo "no unit test ran"; return 1; }
+}
+
 part() {
   case "$1" in
     types) node_modules/.bin/tsc --noEmit -p tsconfig.json ;;
-    unit) node --test "tests/**/*.test.ts" ;;
+    unit) unit ;;
     tools) python3 -m unittest discover -s tests/tools ;;
     e2e) e2e ;;
     lessons) python3 tools/lessons.py ;;

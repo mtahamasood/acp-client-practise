@@ -109,7 +109,14 @@ agent, tag `lesson-01`.
 
 - An agent that closes its stdout but keeps running: the client sees that only when the tap exits.
 - If a process the agent started keeps the agent's pipes open, the tap waits for it. A signal then ends the tap
-  without an `exit` entry.
+  without an `exit` entry. The same happens when the client has to SIGKILL the agent.
+- `--full` prints JSON that was parsed and written again: a duplicate key disappears and a very large number is rounded.
+  The trace file has the exact bytes.
+- The viewer can miss a home path in unusual spellings, such as `\/home\/…` or one after a colour code on stderr.
+- The client is slow with lines of many megabytes, prints updates for a session it did not open, and passes agent
+  stderr on unfiltered.
+- A full disk stops the tap with a stack trace.
+- Linux only: the scripts and tests use GNU `timeout`, bash's `wait -n` and `/proc`.
 
 ## Result
 

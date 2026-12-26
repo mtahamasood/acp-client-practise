@@ -32,7 +32,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LIMIT_S = 30.0
+LIMIT_S = 90  # for all lessons together, inside the gate's own limit
 FENCE = re.compile(r"(\s*)(`{3,}|~{3,})\s*(\S*)\s*(.*?)\s*$")
 RUNS = re.compile(r"(?<![\w/.-])(?:\./)?runs/")
 
@@ -81,8 +81,12 @@ def matches(expected: list[str], actual: str) -> bool:
     return re.fullmatch(pattern, text) is not None
 
 
-def run(script: str, root: Path, runs: str, limit_s: float) -> tuple[int | None, str, str]:
-    """Exit status (None on a timeout), stdout and stderr; no process of the block is left."""
+def stop(*_) -> None:
+    sys.exit("lessons: stopped")  # leaves through `finally`, which stops the running block
+
+
+def run(script: str, root: Path, runs: str) -> tuple[int, str, str]:
+    """Exit status, stdout and stderr; no process of the block is left."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         process = subprocess.Popen(
             ["bash", "-eo", "pipefail", "-c", RUNS.sub(lambda _: f"{runs}/", script)],
@@ -90,9 +94,7 @@ def run(script: str, root: Path, runs: str, limit_s: float) -> tuple[int | None,
             stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True,
         )
         try:
-            code = process.wait(timeout=limit_s)
-        except subprocess.TimeoutExpired:
-            code = None
+            code = process.wait()
         finally:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -105,7 +107,9 @@ def run(script: str, root: Path, runs: str, limit_s: float) -> tuple[int | None,
     return code, *texts
 
 
-def check(root: Path, limit_s: float = LIMIT_S) -> list[str]:
+def check(root: Path, limit_s: int = LIMIT_S) -> list[str]:
+    signal.signal(signal.SIGALRM, stop)
+    signal.alarm(limit_s)
     problems = []
     for path in sorted(root.glob("lessons/*.md")):
         name = path.relative_to(root)
@@ -115,10 +119,8 @@ def check(root: Path, limit_s: float = LIMIT_S) -> list[str]:
             continue
         with tempfile.TemporaryDirectory() as runs:
             for line, script, status, expected in blocks:
-                code, out, err = run(script, root, runs, limit_s)
-                if code is None:
-                    what = f"ran longer than {limit_s:g} s"
-                elif code != status:
+                code, out, err = run(script, root, runs)
+                if code != status:
                     what = f"exit status {code}, expected {status}"
                 elif expected is not None and not matches(expected, out):
                     what = "the output differs\n--- expected\n" + "\n".join(expected)
@@ -126,12 +128,12 @@ def check(root: Path, limit_s: float = LIMIT_S) -> list[str]:
                     continue
                 problems.append(f"{name}:{line}: {what}\n--- stdout\n{out}--- stderr\n{err}")
                 break  # later blocks depend on this one
+    signal.alarm(0)
     return problems
 
 
 if __name__ == "__main__":
-    # The gate's timeout sends SIGTERM; leave through `finally`, which stops the block.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit("lessons: stopped"))
+    signal.signal(signal.SIGTERM, stop)  # sent by the gate's timeout
     wrong = check(ROOT)
     count = len(list(ROOT.glob("lessons/*.md")))
     print("\n".join(wrong) if wrong else f"{count} lessons pass" if count else "no lessons yet")

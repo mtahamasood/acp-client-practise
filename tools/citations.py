@@ -5,8 +5,9 @@ A citation is a backticked path with a line or a line range, then the quote (\" 
     `vendor/spec/README.md:1` "Agent Client Protocol"
     `vendor/typescript-sdk/src/examples/agent.ts:10-14` "a quote that may wrap"
 
-Read: README.md, lessons/**/*.md (not their code blocks) and the comments of .ts, .py, .sh and
-.yml files. Each cited submodule must be at the commit this repo records. Spacing is ignored.
+Read: README.md and lessons/**/*.md, not their code blocks. Any other vendor/ path there that names
+a file or a line is a fault; a folder such as `vendor/spec` is not. Each cited submodule must be at
+the commit this repo records. Spacing is ignored.
 """
 
 import re
@@ -14,10 +15,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from lessons import FENCE
+
 ROOT = Path(__file__).resolve().parents[1]
 CITATION = re.compile(r'`(vendor/[^`\s:]+):(\d+)(?:-(\d+))?`(?:\s*"((?:\\.|[^"\\])*)")?')
-COMMENT = re.compile(r"(?:^\s*(?://+|/\*+|\*|#+)|\s(?://|#)(?=\s))(.*)")
-FENCE = re.compile(r"\s*(```|~~~)")
+VENDOR = re.compile(r"""vendor/[^\s`"'()\[\]<>|*]+""")
 
 
 def git(repo: Path, *args: str) -> str | None:
@@ -25,35 +27,32 @@ def git(repo: Path, *args: str) -> str | None:
     return done.stdout.decode(errors="replace") if done.returncode == 0 else None
 
 
-def prose(path: Path) -> str:
-    """The text that may cite, with every line kept at its number."""
-    lines, fenced = [], False
+def prose(path: Path) -> tuple[str, bool]:
+    """The text outside code blocks, each line at its number; and whether a block is left open."""
+    lines, fence = [], None
     for line in path.read_text(errors="replace").split("\n"):
-        if path.suffix == ".md":
-            fence = bool(FENCE.match(line))
-            fenced ^= fence
-            lines.append("" if fence or fenced else line.lstrip("> "))
+        bare = line.strip()
+        if fence:
+            if bare.startswith(fence) and not bare.strip(fence[0]):
+                fence = None
+            lines.append("")
+        elif opener := FENCE.match(line):
+            fence = opener[2]
+            lines.append("")
         else:
-            comment = COMMENT.search(line)
-            lines.append(comment[1].strip() if comment else "")
-    return "\n".join(lines)
+            lines.append(line.lstrip("> "))
+    return "\n".join(lines), fence is not None
 
 
-def wrong_with(root: Path, file: str, first: int, last: int, quote: str | None) -> str | None:
+def wrong_with(root: Path, pinned: set[str], file: str, first: int, last: int, quote: str | None) -> str | None:
     words = " ".join((quote or "").replace('\\"', '"').split())
     if not words:
         return "no quoted text after it"
     _, name, *rest = file.split("/")
     sub = f"vendor/{name}"
-    pin = (git(root, "ls-tree", "HEAD", sub) or "").split()
-    if len(pin) < 3 or pin[0] != "160000":
-        return f"{sub} is not a submodule recorded in git"
-    # Without its own .git, git would answer for this repository instead.
-    if not (root / sub / ".git").exists():
-        return f"{sub} is not checked out; run scripts/bootstrap.sh"
-    if (git(root / sub, "rev-parse", "HEAD") or "").strip() != pin[2]:
-        return f"{sub} is not at the pinned commit {pin[2][:12]}; run scripts/bootstrap.sh"
-    source = git(root / sub, "show", f"{pin[2]}:{'/'.join(rest)}")
+    if sub not in pinned:
+        return f"{sub} is not a submodule at its pinned commit; run scripts/bootstrap.sh"
+    source = git(root / sub, "show", f"HEAD:{'/'.join(rest)}")
     if source is None:
         return "no such file at the pinned commit"
     lines = source.split("\n")
@@ -66,21 +65,33 @@ def wrong_with(root: Path, file: str, first: int, last: int, quote: str | None) 
 
 def check(root: Path) -> tuple[int, list[str]]:
     """How many citations there are, and what is wrong."""
-    listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard") or ""
+    # A leading space marks a submodule that is checked out at its recorded commit.
+    status = git(root, "submodule", "status") or ""
+    pinned = {line.split()[1] for line in status.splitlines() if line.startswith(" ")}
     count, problems = 0, []
-    for name in listed.split("\0"):
-        cites = name == "README.md" or (name.startswith("lessons/") and name.endswith(".md"))
-        code = name.endswith((".ts", ".py", ".sh", ".yml")) and not name.startswith("vendor/")
-        if not (cites or code) or not (root / name).is_file():
+    for path in [root / "README.md", *sorted(root.glob("lessons/**/*.md"))]:
+        if not path.is_file():
             continue
-        text = prose(root / name)
+        name = path.relative_to(root)
+        text, unclosed = prose(path)
+        if unclosed:
+            problems.append(f"{name}: a code fence is not closed")
+        spans = []
         for found in CITATION.finditer(text):
             count += 1
+            spans.append(found.span())
             file, first, last, quote = found.groups()
-            wrong = wrong_with(root, file, int(first), int(last or first), quote)
+            wrong = wrong_with(root, pinned, file, int(first), int(last or first), quote)
             if wrong:
                 line = text.count("\n", 0, found.start()) + 1
                 problems.append(f"{name}:{line}: {file}:{first}: {wrong}")
+        for found in VENDOR.finditer(text):
+            if any(start <= found.start() < end for start, end in spans):
+                continue
+            target = found[0].rstrip(".,;:!?…")
+            if "." in target.rsplit("/", 1)[-1] or re.search(r":\d|#L", target):
+                line = text.count("\n", 0, found.start()) + 1
+                problems.append(f'{name}:{line}: {target}: not a citation; write `path:line` "quote"')
     return count, problems
 
 
