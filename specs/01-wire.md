@@ -90,6 +90,9 @@ JSONL, one entry per line, types in `tap/trace.ts`. `seq` starts at 0 and rises 
   (`.build/example-agent/examples/agent.js`) together, trace in `runs/<name>.jsonl`. `<name>` is `[a-z0-9-]+`.
 - `scripts/gate.sh`: the one check, also what CI runs. Independent parts run in parallel, under 2 minutes.
   Prints one line per part, and the full output of a part that failed.
+- `LAB_RUNS_DIR` moves the recordings elsewhere. The gate and the lesson check use it, so they never touch the
+  learner's `runs/`.
+- Lesson commands and citations: the syntax is at the top of `tools/lessons.py` and `tools/citations.py`.
 
 ## Checks
 

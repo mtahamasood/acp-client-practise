@@ -25,7 +25,7 @@ Some of these appear only as phase 1 is built.
 ## Commands
 
 - `scripts/bootstrap.sh`: prepare a clone (Node 24 or newer, npm, python3, git). Safe to run again.
-- `scripts/gate.sh`: every check; CI runs the same script. (Added later in phase 1.)
+- `scripts/gate.sh`: every check; CI runs the same script.
 - `npm test`: unit tests. `npm run typecheck`: types.
 
 ## Code rules

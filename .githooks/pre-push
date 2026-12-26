@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Runs the gate on the work tree; `git push --no-verify` skips it.
+exec "$(dirname "${BASH_SOURCE[0]}")/../scripts/gate.sh"
