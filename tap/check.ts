@@ -14,7 +14,7 @@ let loaded: ReturnType<typeof loadSchema> | undefined;
 /** The schema marks each definition with x-method and x-side, the side that handles the method. */
 function loadSchema() {
   const schema = JSON.parse(readFileSync(SCHEMA, "utf8"));
-  const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false, discriminator: true });
+  const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false, discriminator: true, verbose: true });
   ajv.addSchema(schema, "acp");
   const methods = new Map<string, Partial<Record<Role, { def: string; side: string }>>>();
   for (const [def, body] of Object.entries<Record<string, string>>(schema.$defs)) {
@@ -32,19 +32,40 @@ function loadSchema() {
   return { methods, mismatch };
 }
 
+/** Control characters and line separators as \u escapes: the text may come from an agent. */
+const escapeControls = (text: string) =>
+  text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, "0")}`);
+
+/** A value from the trace, as short JSON. */
+function show(value: unknown): string {
+  const chars = [...escapeControls(JSON.stringify(value) ?? "nothing")];
+  return chars.length <= 40 ? chars.join("") : `${chars.slice(0, 39).join("")}…`;
+}
+
+const some = (texts: string[], most: number, separator: string) =>
+  texts.slice(0, most).join(separator) + (texts.length > most ? `${separator}and ${texts.length - most} more` : "");
+
 function reasons(what: string, errors: ErrorObject[]): string {
   const specific = errors.filter((error) => !["anyOf", "oneOf"].includes(error.keyword));
+  // A union of constants fails once per constant: collect them into one list per place.
+  const allowed = new Map<string, Set<string>>();
+  for (const { keyword, instancePath, params } of specific) {
+    if (keyword !== "enum" && keyword !== "const") continue;
+    const values = keyword === "enum" ? (params.allowedValues as unknown[]) : [params.allowedValue];
+    allowed.set(instancePath, new Set([...(allowed.get(instancePath) ?? []), ...values.map(show)]));
+  }
   const texts = (specific.length ? specific : errors).map((error) => {
     const { tag, tagValue, additionalProperty } = error.params as Record<string, unknown>;
-    if (error.keyword === "discriminator") {
-      return `${what}${error.instancePath} has an unknown ${tag}: ${JSON.stringify(tagValue)}`;
+    const at = `${what}${escapeControls(error.instancePath)}`;
+    if (error.keyword === "discriminator") return `${at} has an unknown ${tag}: ${show(tagValue)}`;
+    const values = allowed.get(error.instancePath);
+    if (values && (error.keyword === "enum" || error.keyword === "const")) {
+      return `${at} is ${show(error.data)}, allowed: ${some([...values], 6, ", ")}`;
     }
-    const extra = additionalProperty;
-    const named = extra === undefined ? "" : ` (${JSON.stringify(extra)})`;
-    return `${what}${error.instancePath} ${error.message}${named}`;
+    const named = additionalProperty === undefined ? "" : ` (${show(additionalProperty)})`;
+    return `${at} ${error.message}${named}`;
   });
-  const unique = [...new Set(texts)];
-  return unique.slice(0, 3).join("; ") + (unique.length > 3 ? `; and ${unique.length - 3} more` : "");
+  return some([...new Set(texts)], 3, "; ");
 }
 
 export function check(trace: TraceEntry[]) {
@@ -115,7 +136,8 @@ function main(args: string[]): number {
   const safe = (line: string) => line.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, "?");
   for (const line of violations) console.log(safe(line));
   for (const line of notes) console.log(safe(`note: ${line}`));
-  console.log(`${messages} messages, ${violations.length} violations, ${notes.length} notes`);
+  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+  console.log([count(messages, "message"), count(violations.length, "violation"), count(notes.length, "note")].join(", "));
   return violations.length ? 1 : 0;
 }
 

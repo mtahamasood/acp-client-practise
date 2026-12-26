@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { check } from "../tap/check.ts";
@@ -46,6 +48,44 @@ for (const [name, entries, reason] of cases) {
     assert.match(violations[0]!, reason);
   });
 }
+
+const stop = (stopReason: unknown) =>
+  check(trace(
+    rpc("c2a", { id: 0, method: "session/prompt", params: { sessionId: "s", prompt: [] } }),
+    rpc("a2c", { id: 0, result: { stopReason } }),
+  )).violations.join("\n");
+
+test("a wrong enum or const value: the message says what it got and what was allowed", () => {
+  assert.match(
+    stop("done"),
+    /result\/stopReason is "done", allowed: "end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"/,
+  );
+  const status = check(trace(rpc("a2c", {
+    method: "session/update",
+    params: { sessionId: "s", update: { sessionUpdate: "tool_call", toolCallId: "t", title: "T", status: "done" } },
+  }))).violations.join("\n");
+  assert.match(status, /params\/update\/status is "done", allowed: "pending", /);
+});
+
+test("a long value from the agent is shortened and its control characters are escaped", () => {
+  const long = stop("x".repeat(500));
+  assert.match(long, /stopReason is "x{20,}…, allowed: /);
+  assert.ok(long.length < 300, long);
+  const nasty = stop("a\u001b\u009b\u2028\nb");
+  assert.doesNotMatch(nasty, /[\p{Cc}\p{Zl}\p{Zp}]/u);
+  assert.match(nasty, /is "a\\u001b\\u009b\\u2028\\nb", allowed/);
+});
+
+test("the summary uses the singular for one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "check-test-"));
+  const path = join(dir, "one.jsonl");
+  writeFileSync(path, trace(init, rpc("c2a", { id: 7, result: {} })).map((e) => `${JSON.stringify(e)}\n`).join(""));
+  const { stdout } = spawnSync(process.execPath, [join(import.meta.dirname, "..", "tap", "check.ts"), path], {
+    encoding: "utf8",
+  });
+  rmSync(dir, { recursive: true });
+  assert.match(stdout, /^2 messages, 1 violation, 1 note$/m);
+});
 
 test("extensions and unanswered requests are reported, not violations", () => {
   const { violations, notes } = check(trace(rpc("c2a", { method: "_demo/ping" }), init));

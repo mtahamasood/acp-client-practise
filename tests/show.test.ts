@@ -28,6 +28,22 @@ test("default view: one short line per entry, without colour in a pipe", () => {
   assert.match(lines[6]!, /notification +session\/update agent_message_chunk "Looking in <cwd>\./);
 });
 
+test("tool call rows carry the toolCallId, before a title that may be cut off", () => {
+  const update = (seq: number, body: object) => {
+    const msg = { jsonrpc: "2.0", method: "session/update", params: { sessionId: "s", update: body } };
+    return `${JSON.stringify({ seq, t_ms: seq, dir: "a2c", raw: JSON.stringify(msg) })}\n`;
+  };
+  const title = "A title far too long to fit ".repeat(5);
+  const trace = file("tools.jsonl", [
+    update(0, { sessionUpdate: "tool_call", toolCallId: "call_2", title, status: "pending" }),
+    update(1, { sessionUpdate: "tool_call_update", toolCallId: "call_2", status: "completed" }),
+  ].join(""));
+  const lines = run(trace).stdout.trimEnd().split("\n");
+  assert.match(lines[0]!, /session\/update tool_call "call_2" pending "A title.*…$/);
+  assert.match(lines[1]!, /session\/update tool_call_update "call_2" completed$/);
+  assert.ok(lines.every((line) => [...line].length <= 100));
+});
+
 test("both sides use id 0 at once: each reply gets the other side's request", () => {
   const lines = run(turn).stdout.split("\n");
   assert.match(lines[9]!, /C→A response +session\/request_permission id=0 selected no/);

@@ -12,6 +12,6 @@
   "request:session/request_permission": "Now the agent is the one asking: it cannot go on until the client decides for the user.",
   "response:session/request_permission": "The user's decision. It carries the agent's id, not one of the client's.",
   "response:session/prompt": "The single reply to the prompt. It only says why the turn stopped; the content already came in the updates.",
-  "tap:stdin_closed": "The client closes the agent's stdin: over stdio that is how it says goodbye.",
+  "tap:stdin_closed": "The client closes the agent's stdin. There is no goodbye message: the agent sees its input end.",
   "tap:exit": "The agent process has ended, and so has the connection."
 }

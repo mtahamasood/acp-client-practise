@@ -81,8 +81,8 @@ function describeUpdate(update: unknown): string {
   const text = field(field(update, "content"), "text");
   if (text !== undefined) return join(type, quote(text));
   if (type === "plan") return `${type} ${list(field(update, "entries")).length} entries`;
-  const title = field(update, "title") ?? field(update, "toolCallId");
-  return join(type, quote(title), field(update, "status"));
+  // The id and status come first: the line is cut at WIDTH, and a title can be long.
+  return join(type, quote(field(update, "toolCallId")), field(update, "status"), quote(field(update, "title")));
 }
 
 /** The few values that matter for a known message; otherwise its JSON. */
