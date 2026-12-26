@@ -30,19 +30,29 @@ export type TraceEntry = LineEntry | TapEntry;
 
 const DIRS = ["tap", "c2a", "a2c", "err"];
 
-/** Reads a whole trace. Throws an Error naming the file and line if one is not a trace entry. */
+/** The fields the viewer and the checker rely on. */
+function isEntry(entry: any): entry is TraceEntry {
+  if (typeof entry?.seq !== "number" || typeof entry.t_ms !== "number" || !DIRS.includes(entry.dir)) return false;
+  if (entry.dir !== "tap") return typeof (entry.raw ?? entry.raw_b64) === "string";
+  if (entry.event === "start") return Array.isArray(entry.cmd) && entry.cmd.every((part: unknown) => typeof part === "string");
+  if (entry.event === "exit") return ["number", "object"].includes(typeof entry.code) && ["string", "object"].includes(typeof entry.signal);
+  return entry.event === "stdin_closed";
+}
+
+/** Reads a whole trace. Throws an Error naming the file, and the line, if it is not a trace. */
 export function readTrace(path: string): TraceEntry[] {
   const lines = readFileSync(path, "utf8").split("\n").filter((line) => line !== "");
-  return lines.map((line, index) => {
-    let entry: TraceEntry | null = null;
+  const trace = lines.map((line, index) => {
+    let entry: unknown;
     try {
-      entry = JSON.parse(line) as TraceEntry | null;
+      entry = JSON.parse(line);
     } catch {
       // reported below
     }
-    if (typeof entry?.seq !== "number" || !DIRS.includes(entry.dir)) {
-      throw new Error(`${path}:${index + 1}: not a trace entry`);
-    }
+    if (!isEntry(entry)) throw new Error(`${path}:${index + 1}: not a trace entry`);
     return entry;
   });
+  const first = trace[0];
+  if (first?.dir !== "tap" || first.event !== "start") throw new Error(`${path}: not a trace: it does not begin with the tap's start`);
+  return trace;
 }

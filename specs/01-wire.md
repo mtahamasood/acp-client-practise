@@ -62,10 +62,10 @@ JSONL, one entry per line, types in `tap/trace.ts`. `seq` starts at 0 and rises 
 - Checks every `c2a` and `a2c` line against the pinned v1 schema, choosing definitions by the schema's own
   `x-method` and `x-side` (the side that handles the method).
 - **Violations:** not JSON, not UTF-8, cut off, not JSON-RPC 2.0, unknown method, params or result that do not match,
-  a reply to no open request.
+  a reply to no open request, a request that reuses an id still open in its direction.
 - Also a violation: a request method sent without an id, or a notification method sent with one.
 - **Not violations, but reported:** methods starting with `_` (extensions, not checked), requests left unanswered.
-- Prints one line per violation with its `seq` and the reason, then a summary. Exits 0 when clean, 1 otherwise. A file that is not a trace: exit 2.
+- Prints one line per violation with its `seq` and the reason, then a summary. Exits 0 when clean, 1 otherwise. A file that is not a trace, or does not begin with `start`: exit 2.
 
 ### Client: `node client/main.ts [options] -- <agent command...>`
 

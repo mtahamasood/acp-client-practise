@@ -4,7 +4,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import { readTrace, type TraceEntry } from "./trace.ts";
-import { frames, isObject, type Frame, type Item } from "./frames.ts";
+import { escapeControls, frames, isObject, type Frame, type Item } from "./frames.ts";
 
 const SCHEMA = join(import.meta.dirname, "..", "vendor", "spec", "schema", "v1", "schema.json");
 type Role = "Request" | "Response" | "Notification";
@@ -14,6 +14,9 @@ let loaded: ReturnType<typeof loadSchema> | undefined;
 /** The schema marks each definition with x-method and x-side, the side that handles the method. */
 function loadSchema() {
   const schema = JSON.parse(readFileSync(SCHEMA, "utf8"));
+  // ajv applies a discriminator to objects only, and then skips oneOf: without a type,
+  // a union such as ContentBlock would accept any string, number, null or array.
+  for (const body of Object.values<any>(schema.$defs)) if (body.discriminator) body.type ??= "object";
   const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false, discriminator: true, verbose: true });
   ajv.addSchema(schema, "acp");
   const methods = new Map<string, Partial<Record<Role, { def: string; side: string }>>>();
@@ -32,13 +35,9 @@ function loadSchema() {
   return { methods, mismatch };
 }
 
-/** Control characters and line separators as \u escapes: the text may come from an agent. */
-const escapeControls = (text: string) =>
-  text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, "0")}`);
-
 /** A value from the trace, as short JSON. */
 function show(value: unknown): string {
-  const chars = [...escapeControls(JSON.stringify(value) ?? "nothing")];
+  const chars = [...(JSON.stringify(value) ?? "nothing")];
   return chars.length <= 40 ? chars.join("") : `${chars.slice(0, 39).join("")}…`;
 }
 
@@ -56,7 +55,7 @@ function reasons(what: string, errors: ErrorObject[]): string {
   }
   const texts = (specific.length ? specific : errors).map((error) => {
     const { tag, tagValue, additionalProperty } = error.params as Record<string, unknown>;
-    const at = `${what}${escapeControls(error.instancePath)}`;
+    const at = `${what}${error.instancePath}`;
     if (error.keyword === "discriminator") return `${at} has an unknown ${tag}: ${show(tagValue)}`;
     const values = allowed.get(error.instancePath);
     if (values && (error.keyword === "enum" || error.keyword === "const")) {
@@ -108,14 +107,14 @@ export function check(trace: TraceEntry[]) {
     messages++;
     const why = reason(frame);
     const label = frame.method ? `${frame.method} ${frame.kind}: ` : "";
-    if (why) violations.push(`seq ${frame.entry.seq}: ${label}${why}`);
+    if (why) violations.push(escapeControls(`seq ${frame.entry.seq}: ${label}${why}`));
   }
   for (const frame of lines) {
     if (frame.kind === "request" && !frame.matched) {
       notes.push(`seq ${frame.entry.seq}: ${frame.method} (id ${JSON.stringify(frame.id)}) left unanswered`);
     }
   }
-  return { violations, notes, messages };
+  return { violations, notes: notes.map(escapeControls), messages };
 }
 
 function main(args: string[]): number {
@@ -128,14 +127,12 @@ function main(args: string[]): number {
   try {
     trace = readTrace(path);
   } catch (error) {
-    console.error(`check: ${(error as Error).message}`);
+    console.error(`check: ${escapeControls((error as Error).message)}`);
     return 2;
   }
   const { violations, notes, messages } = check(trace);
-  // Text from the trace must not be able to control the terminal.
-  const safe = (line: string) => line.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, "?");
-  for (const line of violations) console.log(safe(line));
-  for (const line of notes) console.log(safe(`note: ${line}`));
+  for (const line of violations) console.log(line);
+  for (const line of notes) console.log(`note: ${line}`);
   const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
   console.log([count(messages, "message"), count(violations.length, "violation"), count(notes.length, "note")].join(", "));
   return violations.length ? 1 : 0;

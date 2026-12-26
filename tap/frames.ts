@@ -22,6 +22,10 @@ export type Item = Frame | { entry: TapEntry };
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** Text from a trace must not control the terminal, reorder it (bidi) or break a line. */
+export const escapeControls = (text: string) =>
+  text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => ({ "\n": "\\n", "\r": "\\r", "\t": "\\t" })[c] ?? `\\u{${c.codePointAt(0)!.toString(16)}}`);
+
 function classify(entry: LineEntry): Frame {
   if (entry.raw === undefined) return { entry, kind: "other", problem: "not UTF-8" };
   let msg: unknown;
@@ -64,7 +68,9 @@ export function frames(trace: TraceEntry[]): Item[] {
     const id = JSON.stringify(frame.id);
     if (frame.kind === "request") {
       const key = `${entry.dir} ${id}`;
-      open.set(key, [...(open.get(key) ?? []), frame]);
+      const waiting = open.get(key) ?? [];
+      if (waiting.length) frame.problem ??= `reuses id ${id}, which is still open`;
+      open.set(key, [...waiting, frame]);
     } else if (frame.kind === "response" || frame.kind === "error") {
       const request = open.get(`${entry.dir === "c2a" ? "a2c" : "c2a"} ${id}`)?.shift();
       frame.matched = request !== undefined;

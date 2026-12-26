@@ -25,6 +25,10 @@ test("a whole turn passes, with id 0 open on both sides", () => {
   assert.match(stdout, /9 messages, 0 violations/);
 });
 
+const update = (body: unknown) => rpc("a2c", { method: "session/update", params: { sessionId: "s", update: body } });
+const prompt = (blocks: unknown[]) => rpc("c2a", { id: 0, method: "session/prompt", params: { sessionId: "s", prompt: blocks } });
+const permission = rpc("a2c", { id: 0, method: "session/request_permission", params: { sessionId: "s", toolCall: { toolCallId: "t" }, options: [] } });
+
 const cases: [name: string, entries: TraceEntry[], reason: RegExp][] = [
   ["not JSON", trace(["a2c", "hello"]), /not JSON$/],
   ["not UTF-8", [{ seq: 0, t_ms: 0, dir: "a2c", raw_b64: "//8=" }], /not UTF-8/],
@@ -38,6 +42,12 @@ const cases: [name: string, entries: TraceEntry[], reason: RegExp][] = [
   ["bad result", trace(init, rpc("a2c", { id: 0, result: {} })), /result does not match InitializeResponse/],
   ["bad error", trace(init, rpc("a2c", { id: 0, error: { code: -32600 } })), /does not match Error/],
   ["reply to nothing", trace(init, rpc("c2a", { id: 0, result: {} })), /no open request/],
+  // ajv skips a discriminated union for a value that is not an object: see loadSchema().
+  ["a prompt block that is a string", trace(prompt(["Hello"]), rpc("a2c", { id: 0, result: { stopReason: "end_turn" } })), /prompt\/0 must be object/],
+  ["an update that is a string", trace(update("agent_message_chunk")), /update must be object/],
+  ["content that is a string", trace(update({ sessionUpdate: "agent_message_chunk", content: "Hi" })), /content must be object/],
+  ["an outcome that is a string", trace(permission, rpc("c2a", { id: 0, result: { outcome: "cancelled" } })), /outcome must be object/],
+  ["an id that is still open", trace(init, init, rpc("a2c", { id: 0, result: { protocolVersion: 1 } }), rpc("a2c", { id: 0, result: { protocolVersion: 1 } })), /reuses id 0, which is still open/],
   ["second reply", trace(rpc("c2a", { id: 1, method: "_x" }), rpc("a2c", { id: 1, result: 1 }), rpc("a2c", { id: 1, result: 1 })), /no open request/],
 ];
 
@@ -71,20 +81,49 @@ test("a long value from the agent is shortened and its control characters are es
   const long = stop("x".repeat(500));
   assert.match(long, /stopReason is "x{20,}…, allowed: /);
   assert.ok(long.length < 300, long);
-  const nasty = stop("a\u001b\u009b\u2028\nb");
-  assert.doesNotMatch(nasty, /[\p{Cc}\p{Zl}\p{Zp}]/u);
-  assert.match(nasty, /is "a\\u001b\\u009b\\u2028\\nb", allowed/);
+  const nasty = stop("a\u001b\u009b\u2028\u202e\nb");
+  assert.doesNotMatch(nasty, /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
+  assert.match(nasty, /is "a\\u001b\\u\{9b\}\\u\{2028\}\\u\{202e\}\\nb", allowed/);
 });
 
-test("the summary uses the singular for one", () => {
+const START = { seq: 0, t_ms: 0, dir: "tap", event: "start", trace_version: 1, cmd: ["x"] };
+
+/** Runs the checker on a file of these entries. */
+function checkFile(...entries: object[]) {
   const dir = mkdtempSync(join(tmpdir(), "check-test-"));
-  const path = join(dir, "one.jsonl");
-  writeFileSync(path, trace(init, rpc("c2a", { id: 7, result: {} })).map((e) => `${JSON.stringify(e)}\n`).join(""));
-  const { stdout } = spawnSync(process.execPath, [join(import.meta.dirname, "..", "tap", "check.ts"), path], {
-    encoding: "utf8",
-  });
+  const path = join(dir, "t.jsonl");
+  writeFileSync(path, entries.map((e) => `${JSON.stringify(e)}\n`).join(""));
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, "..", "tap", "check.ts"), path], { encoding: "utf8" });
   rmSync(dir, { recursive: true });
-  assert.match(stdout, /^2 messages, 1 violation, 1 note$/m);
+  return result;
+}
+
+test("the summary uses the singular for one", () => {
+  const lines = trace(init, rpc("c2a", { id: 7, result: {} })).map((e) => ({ ...e, seq: e.seq + 1 }));
+  assert.match(checkFile(START, ...lines).stdout, /^2 messages, 1 violation, 1 note$/m);
+});
+
+test("a file that is not a trace exits 2 with one line", () => {
+  const odd: object[][] = [
+    [],
+    trace(init),
+    [{ seq: 0, t_ms: 0, dir: "tap", event: "exit", code: 0, signal: null }],
+    [{ ...START, cmd: undefined }],
+    [START, { seq: 1, t_ms: 1, dir: "tap" }],
+    [START, { seq: 1, t_ms: 1, dir: "tap", event: "exit" }],
+    [START, { seq: 1, t_ms: 1, dir: "err", raw: 7 }],
+  ];
+  for (const entries of odd) {
+    const { status, stderr } = checkFile(...entries);
+    assert.equal(status, 2, JSON.stringify(entries));
+    assert.match(stderr, /^check: .*not a trace.*\n$/);
+  }
+});
+
+test("format controls from the agent never reach the terminal", () => {
+  const lines = trace(rpc("c2a", { method: "_a\u202eb\u2066" }));
+  const { stdout } = checkFile(START, { ...lines[0]!, seq: 1 });
+  assert.match(stdout, /extension method _a\\u\{202e\}b\\u\{2066\}, not checked/);
 });
 
 test("extensions and unanswered requests are reported, not violations", () => {

@@ -2,8 +2,8 @@
 // The contract is in specs/01-wire.md.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { readTrace, type TraceEntry } from "./trace.ts";
-import { frames, isObject, type Frame, type Item } from "./frames.ts";
+import { readTrace, type LineEntry } from "./trace.ts";
+import { escapeControls, frames, isObject, type Frame, type Item } from "./frames.ts";
 
 const USAGE = "usage: node tap/show.ts <trace> [--full | --mermaid | --explain <notes.json>]";
 const WIDTH = 100;
@@ -11,9 +11,10 @@ const WIDTH = 100;
 const colour = process.stdout.isTTY && process.env.NO_COLOR === undefined;
 const paint = (code: number, text: string) => (colour ? `\x1b[${code}m${text}\x1b[0m` : text);
 
-/** Text from the trace must not be able to control the terminal or break a line. */
-const esc = (text: string) =>
-  text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (c) => ({ "\n": "\\n", "\r": "\\r", "\t": "\\t" })[c] ?? `\\u{${c.codePointAt(0)!.toString(16)}}`);
+/** Set by main() once the trace is read. */
+let hide = (text: string) => text;
+/** Every string from the trace or the notes is printed through this. */
+const esc = (text: string) => escapeControls(hide(text));
 
 const clip = (text: string, width: number) => {
   const chars = [...text];
@@ -37,39 +38,16 @@ function pathHider(items: Item[]): (text: string) => string {
   if (names.size === 0) return (text) => text;
   const paths = [...names.keys()].sort((a, b) => b.length - a.length);
   const escaped = paths.map((path) => path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  // A path boundary: no name character just before or after. A final full stop is punctuation.
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_.~-])(?:${escaped.join("|")})(?![\\p{L}\\p{N}_~-]|\\.[\\p{L}\\p{N}_])`, "gu");
+  // A path boundary: no name character just before (an escaped newline or tab is fine) or after.
+  // A final full stop is punctuation.
+  const pattern = new RegExp(`(?:(?<=\\\\[nrt])|(?<![\\p{L}\\p{N}_.~-]))(?:${escaped.join("|")})(?![\\p{L}\\p{N}_~-]|\\.[\\p{L}\\p{N}_])`, "gu");
   return (text) => text.replace(pattern, (path) => names.get(path)!);
-}
-
-/** Applies the change to every string in a JSON value, keys too. */
-function mapStrings(value: unknown, change: (text: string) => string): unknown {
-  if (typeof value === "string") return change(value);
-  if (Array.isArray(value)) return value.map((v) => mapStrings(v, change));
-  if (!isObject(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [change(k), mapStrings(v, change)]));
-}
-
-function load(trace: TraceEntry[]) {
-  const items = frames(trace);
-  const hide = pathHider(items);
-  for (const item of items) {
-    const entry = item.entry;
-    if (entry.dir === "tap") {
-      if (entry.event === "start") entry.cmd = entry.cmd.map(hide);
-      continue;
-    }
-    if (entry.raw !== undefined) entry.raw = hide(entry.raw);
-    const frame = item as Frame;
-    if (frame.msg !== undefined) frame.msg = mapStrings(frame.msg, hide);
-    if (frame.method !== undefined) frame.method = hide(frame.method);
-  }
-  return { items, hide };
 }
 
 const field = (value: unknown, key: string): unknown => (isObject(value) ? value[key] : undefined);
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const word = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value) ?? "");
+const content = (entry: LineEntry) => entry.raw ?? `${Buffer.from(entry.raw_b64 ?? "", "base64").length} bytes`;
 const quote = (value: unknown) => (typeof value === "string" ? JSON.stringify(value) : "");
 const join = (...parts: unknown[]) => parts.filter(Boolean).join(" ");
 
@@ -131,10 +109,10 @@ function line(item: Item): string {
     dir = entry.dir === "c2a" ? "C→A" : entry.dir === "a2c" ? "A→C" : "err";
     kind = frame.kind;
     if (entry.dir === "err") {
-      [kind, rest] = ["stderr", entry.raw ?? ""];
+      [kind, rest] = ["stderr", content(entry)];
     } else if (frame.kind === "other") {
       kind = frame.msg !== undefined ? "not JSON-RPC" : entry.raw !== undefined ? "not JSON" : "not UTF-8";
-      rest = entry.raw ?? `${Buffer.from(entry.raw_b64 ?? "", "base64").length} bytes`;
+      rest = content(entry);
       tint = 31;
     } else {
       tint = frame.kind === "error" ? 31 : entry.dir === "c2a" ? 36 : 35;
@@ -226,21 +204,21 @@ function main(args: string[]): number {
     return 2;
   }
   let items: Item[];
-  let hide: (text: string) => string;
   let notes = new Map<string, string>();
   try {
-    ({ items, hide } = load(readTrace(path)));
+    items = frames(readTrace(path));
     if (notesPath !== undefined) notes = readNotes(notesPath);
   } catch (error) {
     console.error(`show: ${esc((error as Error).message)}`);
     return 2;
   }
+  hide = pathHider(items);
   const unused = new Set(notes.keys());
   const out = mode === "--mermaid" ? mermaid(items) : items.flatMap((item) => {
     const rows = [line(item)];
     if (mode === "--full") rows.push(...full(item));
     for (const key of keys(item)) {
-      if (unused.delete(key)) rows.push(...wrap(hide(notes.get(key)!), "      │ "));
+      if (unused.delete(key)) rows.push(...wrap(notes.get(key)!, "      │ "));
     }
     return rows;
   });
