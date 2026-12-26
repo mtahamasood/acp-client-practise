@@ -14,3 +14,8 @@ low-risk choices made for the owner, who can overrule any of them.
 | 2026-12-27 | Claude | The example agent is compiled by a tsconfig of the lab's, into a git-ignored folder | The npm package does not ship it, and the SDK's own build config leaves the examples out. `vendor/` stays unmodified |
 | 2026-12-27 | Claude | Frames are checked with `ajv` 8.21.0 (2020-12), choosing definitions by the schema's `x-method` and `x-side` | Tried: valid frames pass, malformed and unknown updates fail. The mapping comes from the spec, not from us |
 | 2026-12-27 | Claude | Repo skills `acp-handoff` and `acp-pickup`; the resume pointer stays in private memory | The owner asked for the skills; the repo is public |
+| 2026-12-27 | Claude | `specs/01-wire.md` is built against without a separate approval | Its scope is the approved plan's, and the owner asked for low-risk choices to be made and logged this session |
+| 2026-12-27 | Claude | Builders share one working tree, each owning its own files, and only the controller commits | A worktree would need its own submodules and `node_modules`; the files do not overlap |
+| 2026-12-27 | Claude | Any Node from 24 up; CI uses 24 | Node 24 runs TypeScript directly, and forcing one version would add a tool to install |
+| 2026-12-27 | Claude | Lesson notes are keyed by message kind and method, not by frame number | Frame numbers can shift between runs. A note that matches nothing fails, so stale notes are caught |
+| 2026-12-27 | Claude | The client never picks an "always" permission option | It would grant more than the one action being asked about |

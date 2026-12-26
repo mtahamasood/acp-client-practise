@@ -1,0 +1,6 @@
+[submodule "vendor/spec"]
+	path = vendor/spec
+	url = https://github.com/agentclientprotocol/agent-client-protocol.git
+[submodule "vendor/typescript-sdk"]
+	path = vendor/typescript-sdk
+	url = https://github.com/agentclientprotocol/typescript-sdk.git
