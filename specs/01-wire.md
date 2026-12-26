@@ -42,7 +42,7 @@ JSONL, one entry per line, types in `tap/trace.ts`. `seq` starts at 0 and rises 
 - When the client closes stdin, it closes the agent's stdin. It never ends the agent for being slow: that is the client's job.
 - Passes SIGINT and SIGTERM on to the agent. Exits with the agent's code, or 128 + the signal number.
 - If the client stops reading, it closes the agent's stdin and keeps recording until the agent exits.
-- An agent that cannot start: message on stderr, exit 127.
+- An agent that cannot start: message on stderr, exit 127. The trace still has `start` and `exit`.
 - Prints nothing of its own on stdout.
 
 ### Viewer: `node tap/show.ts <trace> [--full | --mermaid | --explain <notes.json>]`
@@ -107,7 +107,9 @@ agent, tag `lesson-01`.
 
 ## Accepted limits
 
-None yet.
+- An agent that closes its stdout but keeps running: the client sees that only when the tap exits.
+- If a process the agent started keeps the agent's pipes open, the tap waits for it. A signal then ends the tap
+  without an `exit` entry.
 
 ## Result
 
