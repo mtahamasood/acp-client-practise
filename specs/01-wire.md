@@ -82,7 +82,8 @@ JSONL, one entry per line, types in `tap/trace.ts`. `seq` starts at 0 and rises 
   picks an `_always` option.
 - Any other request from the agent gets error -32601. Unknown notifications are ignored.
 - Prints the agent's text, one line per tool call and permission, and last `stopReason: <value>`. Agent stderr goes to stderr.
-- Ends by closing the agent's stdin; after 5 s SIGTERM, after 2 s more SIGKILL. No agent outlives the client.
+- Ends by closing the agent's stdin; after 5 s SIGTERM to the agent's own process, after 2 s more SIGKILL to its whole
+  process group. No agent outlives the client.
 - Exits 0 once it has a `stopReason`, 1 on a protocol error, agent death or timeout.
 
 ### Scripts
@@ -120,4 +121,12 @@ agent, tag `lesson-01`.
 
 ## Result
 
-Not closed.
+Not closed: the size needs the owner's decision.
+
+- **Size: 2,330 lines** (1,404 code and tools, 926 tests), over the cap of about 1,500. The review put the lowest
+  sensible total at 1,950 to 2,000; its fixes then added more tests than its cuts removed. Getting to 1,500 means
+  dropping a feature: the Mermaid view, the notes, or the lesson runner.
+- **Review** (Opus, of 0828e30): 1 blocker, 1 major, 16 minors. Both serious ones are fixed and were confirmed by running
+  the broken case before and after. Minors are fixed or listed above.
+- **Lesson walk** (a fresh agent): finished without a stall; 1 major and 10 minors, all fixed.
+- **Seen to fail:** a tap that alters or rewrites a frame, an invalid frame, a wrong citation, a committed trace.

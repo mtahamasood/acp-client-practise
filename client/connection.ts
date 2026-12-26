@@ -26,7 +26,8 @@ export function lineSplitter(onLine: (line: Buffer) => void): (chunk: Buffer) =>
 /** Starts the agent. `delays` is how long it gets to leave before SIGTERM, then before SIGKILL. */
 export function connect(command: string[], handlers: Handlers, delays = { termMs: 5000, killMs: 2000 }) {
   const [file = "", ...args] = command;
-  // Its own process group, so that a signal reaches the agent's children too (it may be a wrapper).
+  // Its own process group, so that SIGKILL reaches the agent's children too (it may be a wrapper).
+  // SIGTERM goes to the agent alone: a wrapper such as the tap passes it on, and it must arrive once.
   const child = spawn(file, args, { stdio: ["pipe", "pipe", "inherit"], detached: true });
   const pending = new Map<Id, { method: string; resolve(value: unknown): void; reject(error: Error): void }>();
   let nextId = 0;
@@ -85,16 +86,16 @@ export function connect(command: string[], handlers: Handlers, delays = { termMs
   child.stdout.on("data", split);
   child.stdin.on("error", () => {}); // a dead agent is reported by "close"
 
-  function signal(name: NodeJS.Signals): void {
+  function killGroup(): void {
     try {
-      if (child.pid !== undefined) process.kill(-child.pid, name);
+      if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
     } catch {
       // the whole group is gone already
     }
   }
 
   const exited = new Promise<void>((resolve) => child.on("exit", () => resolve()));
-  child.on("exit", () => signal("SIGKILL")); // nothing the agent started may outlive it
+  child.on("exit", killGroup); // nothing the agent started may outlive it
   child.on("error", (error) => fail(new Error(`cannot start the agent: ${error.message}`)));
   // "close" comes after the last of stdout has been read, so a final reply is not lost.
   child.on("close", (code, killed) => fail(new Error(`agent exited (${killed ?? `code ${code}`}) before replying`)));
@@ -116,8 +117,8 @@ export function connect(command: string[], handlers: Handlers, delays = { termMs
       fail(new Error("connection closed"));
       if (child.pid === undefined) return; // it never started
       child.stdin.end();
-      const term = setTimeout(signal, delays.termMs, "SIGTERM");
-      const kill = setTimeout(signal, delays.termMs + delays.killMs, "SIGKILL");
+      const term = setTimeout(() => child.kill("SIGTERM"), delays.termMs);
+      const kill = setTimeout(killGroup, delays.termMs + delays.killMs);
       await exited;
       clearTimeout(term);
       clearTimeout(kill);

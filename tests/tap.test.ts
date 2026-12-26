@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { test, type TestContext } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { readTrace, type LineDir, type LineEntry, type TraceEntry } from "../tap/trace.ts";
 
@@ -30,8 +31,11 @@ function tempDir(t: TestContext): string {
   return dir;
 }
 
-/** Starts the tap around `command`, by default the fake agent in the given mode. */
-function start(t: TestContext, agent: string[], command = [process.execPath, AGENT, ...agent]) {
+const fake = (...args: string[]) => [process.execPath, AGENT, ...args];
+const sh = (script: string) => ["sh", "-c", script];
+
+/** Starts the tap around `command`. */
+function start(t: TestContext, command: string[]) {
   const trace = join(tempDir(t), "new", "trace.jsonl"); // "new" does not exist yet
   const tap = spawn(process.execPath, [TAP, "--trace", trace, "--", ...command]);
   t.after(() => tap.kill("SIGKILL"));
@@ -67,12 +71,13 @@ function rebuild(entries: TraceEntry[], dir: LineDir): Buffer {
 }
 
 test("bytes are identical both ways, and a partial line is forwarded at once", LIMIT, async (t) => {
-  const { tap, trace, out, exit } = start(t, ["echo"]);
+  const { tap, trace, out, exit } = start(t, ["cat"]);
   const e = Buffer.from("é");
   // Each piece is sent only after the one before has come back, so the tap sees separate chunks.
   const pieces = [
     Buffer.from('{"split":'), // no newline yet
-    Buffer.from('1}\n{"a":1}\n{"b":2}\n'), // several lines in one chunk
+    // Several lines in one chunk. Parsing and writing them again would turn 1.0 into 1.
+    Buffer.from('1}\n{"a": 1.0}\n{"b":2}\n'),
     e.subarray(0, 1), // half a character
     Buffer.concat([e.subarray(1), Buffer.from("\ncrlf\r\n")]),
     Buffer.from([0xff, 0xfe, 0x0a]), // not UTF-8
@@ -92,14 +97,14 @@ test("bytes are identical both ways, and a partial line is forwarded at once", L
   for (const dir of ["c2a", "a2c"] as const) {
     assert.deepEqual(rebuild(entries, dir), sent);
     const got = lines(entries, dir);
-    assert.deepEqual(got.map((l) => l.raw), ['{"split":1}', '{"a":1}', '{"b":2}', "é", "crlf\r", undefined, "no newline"]);
+    assert.deepEqual(got.map((l) => l.raw), ['{"split":1}', '{"a": 1.0}', '{"b":2}', "é", "crlf\r", undefined, "no newline"]);
     assert.equal(got[5]?.raw_b64, "//4=");
     assert.deepEqual(got.map((l) => l.eol), [...Array(6).fill(undefined), false]);
   }
 });
 
 test("a request is in the trace before its reply arrives", LIMIT, async (t) => {
-  const { tap, trace, out, exit } = start(t, ["echo"]);
+  const { tap, trace, out, exit } = start(t, ["cat"]);
   tap.stdin.write('{"id":0}\n');
   await out.until("\n");
   // Read while the tap still runs: writes are synchronous.
@@ -109,21 +114,25 @@ test("a request is in the trace before its reply arrives", LIMIT, async (t) => {
 });
 
 test("stderr is forwarded and recorded", LIMIT, async (t) => {
-  const { trace, err, exit } = start(t, ["stderr"]);
+  const { trace, err, exit } = start(t, sh("printf 'warn: one\\nwarn: no newline' >&2"));
   assert.equal(await exit, 0);
   assert.equal(err.bytes().toString(), "warn: one\nwarn: no newline");
   assert.deepEqual(rebuild(read(trace), "err"), err.bytes());
 });
 
-test("large output to a slow reader loses nothing", LIMIT, async (t) => {
+test("a reader that is slow holds the agent back, and loses nothing", LIMIT, async (t) => {
   const count = 8000; // about 8 MB, far more than the pipes hold
-  const { tap, trace, out, err, exit } = start(t, ["flood", String(count)]);
+  const { tap, trace, out, err, exit } = start(t, fake("flood", String(count)));
   tap.stdout.pause();
   await err.until("flooding");
-  tap.stdout.on("data", () => {
-    tap.stdout.pause();
-    setImmediate(() => tap.stdout.resume());
-  });
+  // Wait for the trace to stop growing. The pauses only space the looks: the size decides the test.
+  for (let size = -1, same = 0; same < 20; await sleep(25)) {
+    const now = statSync(trace).size;
+    same = now === size ? same + 1 : 0;
+    size = now;
+  }
+  const held = statSync(trace).size;
+  assert.ok(held < 2_000_000, `the trace grew to ${held} bytes with nobody reading`);
   tap.stdout.resume();
   assert.equal(await exit, 0);
   const expected = Array.from({ length: count }, (_, n) => `${n} ${"x".repeat(1000)}\n`).join("");
@@ -131,29 +140,29 @@ test("large output to a slow reader loses nothing", LIMIT, async (t) => {
   assert.ok(rebuild(read(trace), "a2c").equals(out.bytes()));
 });
 
-test("the agent's exit code is passed on, even with stdin still open", LIMIT, async (t) => {
-  const { trace, exit } = start(t, ["exit", "3"]);
-  assert.equal(await exit, 3);
-  assert.partialDeepStrictEqual(read(trace).at(-1), { event: "exit", code: 3, signal: null });
-});
+// stdin stays open in each case.
+for (const [name, script, status, end] of [
+  ["its own exit code", "exit 3", 3, { code: 3, signal: null }],
+  ["128 + the number of the signal that killed it", "kill -KILL $$", 137, { code: null, signal: "SIGKILL" }],
+] as const) {
+  test(`an agent's end gives ${name}`, LIMIT, async (t) => {
+    const { trace, exit } = start(t, sh(script));
+    assert.equal(await exit, status);
+    assert.partialDeepStrictEqual(read(trace).at(-1), { event: "exit", ...end });
+  });
+}
 
 test("an agent that leaves its input unread does not crash the tap", LIMIT, async (t) => {
-  const { tap, trace, err, exit } = start(t, ["exit", "0"]);
+  const { tap, trace, err, exit } = start(t, ["true"]);
   tap.stdin.write(`${"x".repeat(1000)}\n`.repeat(2000));
   assert.equal(await exit, 0);
   assert.equal(err.bytes().toString(), "");
   read(trace);
 });
 
-test("an agent killed by a signal gives 128 + its number", LIMIT, async (t) => {
-  const { trace, exit } = start(t, ["die", "SIGKILL"]);
-  assert.equal(await exit, 137);
-  assert.partialDeepStrictEqual(read(trace).at(-1), { event: "exit", code: null, signal: "SIGKILL" });
-});
-
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   test(`${signal} to the tap reaches the agent`, LIMIT, async (t) => {
-    const { tap, trace, out, exit } = start(t, ["signal"]);
+    const { tap, trace, out, exit } = start(t, fake("signal"));
     await out.until("ready\n");
     tap.kill(signal);
     assert.equal(await exit, 7);
@@ -163,7 +172,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 test("closing stdin is recorded and closes the agent's stdin", LIMIT, async (t) => {
-  const { tap, trace, out, exit } = start(t, ["eof"]);
+  const { tap, trace, out, exit } = start(t, sh("cat >/dev/null; echo saw eof"));
   tap.stdin.end("last");
   assert.equal(await exit, 0);
   assert.equal(out.bytes().toString(), "saw eof\n");
@@ -174,7 +183,7 @@ test("closing stdin is recorded and closes the agent's stdin", LIMIT, async (t) 
 });
 
 test("a client that stops reading does not crash the tap, which keeps recording", LIMIT, async (t) => {
-  const { tap, trace, err, exit } = start(t, ["chatter"]);
+  const { tap, trace, err, exit } = start(t, fake("chatter"));
   tap.stdout.destroy();
   tap.stdin.write("go\n"); // the reply to this has nowhere to go; stdin stays open
   assert.equal(await exit, 0);
@@ -185,7 +194,7 @@ test("a client that stops reading does not crash the tap, which keeps recording"
 
 test("a command that cannot start gives 127", LIMIT, async (t) => {
   for (const command of ["no-such-agent-command", tmpdir()]) {
-    const { trace, out, err, exit } = start(t, [], [command]);
+    const { trace, out, err, exit } = start(t, [command]);
     assert.equal(await exit, 127);
     assert.equal(out.bytes().length, 0);
     assert.match(err.bytes().toString(), /^tap: cannot start the agent: .*\n$/);
@@ -208,7 +217,7 @@ test("the trace replaces an old one and only its owner can read it", LIMIT, asyn
   const trace = join(tempDir(t), "trace.jsonl");
   writeFileSync(trace, "old\n".repeat(100));
   chmodSync(trace, 0o644);
-  const tap = spawn(process.execPath, [TAP, "--trace", trace, "--", process.execPath, AGENT, "exit", "0"]);
+  const tap = spawn(process.execPath, [TAP, "--trace", trace, "--", "true"]);
   await once(tap, "close");
   assert.equal(statSync(trace).mode & 0o777, 0o600);
   assert.equal(read(trace).length, 2);

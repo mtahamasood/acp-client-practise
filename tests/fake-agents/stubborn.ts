@@ -10,7 +10,14 @@ process.on("SIGTERM", () => {
   note("SIGTERM");
   if (mode === "exits-on-term") process.exit(0);
 });
-const child = spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"]);
+// The child notes a SIGTERM too: it gets one only if the signal is sent to the whole group.
+const stay = `process.on('SIGTERM', () => require('node:fs').appendFileSync(process.argv[1], 'child got SIGTERM\\n'));
+  setInterval(() => {}, 1000);
+  process.stdout.write('ready');`;
+const child = spawn(process.execPath, ["-e", stay, log]);
 setInterval(() => {}, 1000);
-note(`pids ${process.pid} ${child.pid}`);
-process.stdout.write('{"jsonrpc":"2.0","method":"ready"}\n');
+// Ready only once the child handles SIGTERM, so that no signal can end it by being early.
+child.stdout.once("data", () => {
+  note(`pids ${process.pid} ${child.pid}`);
+  process.stdout.write('{"jsonrpc":"2.0","method":"ready"}\n');
+});

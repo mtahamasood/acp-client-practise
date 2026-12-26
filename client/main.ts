@@ -5,7 +5,10 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { connect, type Reply } from "./connection.ts";
 
-/** The agent's words are untrusted: no escape or control character may reach the terminal. */
+/**
+ * The agent's protocol messages are untrusted: what is printed from them holds no escape or control character.
+ * Its stderr is not filtered: it is passed through as it is.
+ */
 function clean(text: unknown): string {
   return String(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, "\ufffd");
 }

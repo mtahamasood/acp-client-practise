@@ -139,18 +139,21 @@ describe("client", { concurrency: 4, timeout: 30_000 }, () => {
     }
   });
 
-  for (const [mode, expected] of [
-    ["exits-on-term", ["stdin closed", "SIGTERM"]],
-    ["stays", ["stdin closed", "SIGTERM"]],
+  const tap = join(import.meta.dirname, "../tap/main.ts");
+  for (const [name, mode, wrapper] of [
+    ["an agent that exits-on-term", "exits-on-term", []],
+    ["an agent that stays", "stays", []],
+    // The tap passes SIGTERM on, so one sent to the whole group would reach the agent twice.
+    ["an agent behind the tap", "stays", [process.execPath, tap, "--trace", join(scratch, "tap.jsonl"), "--"]],
   ] as const) {
-    test(`an agent that ${mode}: stdin, then signals, and its child goes too`, { timeout: 10_000 }, async (t) => {
-      const log = join(scratch, `${mode}.log`);
+    test(`${name}: stdin, then one SIGTERM, and its child goes too`, { timeout: 10_000 }, async (t) => {
+      const log = join(scratch, `${mode}-${wrapper.length}.log`);
       let ready = () => {};
       const started = new Promise<void>((done) => (ready = done));
       const connection = connect(
-        [process.execPath, fake("stubborn.ts"), log, mode],
+        [...wrapper, process.execPath, fake("stubborn.ts"), log, mode],
         { request: () => ({ result: null }), notification: () => ready() },
-        { termMs: 200, killMs: 200 },
+        { termMs: 500, killMs: 1000 },
       );
       await started;
       t.after(() => {
@@ -161,7 +164,7 @@ describe("client", { concurrency: 4, timeout: 30_000 }, () => {
       });
       await connection.close();
       const [pids, ...events] = readFileSync(log, "utf8").trim().split("\n");
-      assert.deepEqual(events, expected);
+      assert.deepEqual(events, ["stdin closed", "SIGTERM"]);
       for (const pid of pids!.split(" ").slice(1)) {
         // Bounded by the test's timeout: the sweep's SIGKILL takes a moment to reap.
         while (alive(Number(pid))) await sleep(10, undefined, { signal: t.signal });
