@@ -1,0 +1,17 @@
+{
+  "tap:start": "The tap starts the agent as a subprocess. From here on, stdin and stdout are the whole connection.",
+  "request:initialize": "Before anything else the two sides must agree on a protocol version and say which optional features they have.",
+  "response:initialize": "The agent picks the version and states its own capabilities. A client must not use what is not advertised here.",
+  "request:session/new": "A connection is not yet a conversation. This asks for one, and says which folder it works in.",
+  "response:session/new": "The id that every later message about this conversation carries.",
+  "request:session/prompt": "Starts a turn. Its reply is held back until the whole turn is over.",
+  "notification:session/update": "Progress during the turn. It is a notification: nobody replies to it.",
+  "notification:session/update:agent_message_chunk": "A piece of the agent's answer, sent as soon as it exists so a user can watch it arrive.",
+  "notification:session/update:tool_call": "Announces that the agent means to use a tool, so the client can show it before it happens.",
+  "notification:session/update:tool_call_update": "Says how an announced tool call is going or how it ended.",
+  "request:session/request_permission": "Now the agent is the one asking: it cannot go on until the client decides for the user.",
+  "response:session/request_permission": "The user's decision. It carries the agent's id, not one of the client's.",
+  "response:session/prompt": "The single reply to the prompt. It only says why the turn stopped; the content already came in the updates.",
+  "tap:stdin_closed": "The client closes the agent's stdin: over stdio that is how it says goodbye.",
+  "tap:exit": "The agent process has ended, and so has the connection."
+}
