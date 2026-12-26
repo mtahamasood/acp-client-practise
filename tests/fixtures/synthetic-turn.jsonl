@@ -1,0 +1,13 @@
+{"seq":0,"t_ms":0,"dir":"tap","event":"start","trace_version":1,"cmd":["node","/sandbox/home/demo-agent.js"]}
+{"seq":1,"t_ms":5,"dir":"c2a","raw":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}"}
+{"seq":2,"t_ms":40,"dir":"a2c","raw":"{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{}}}"}
+{"seq":3,"t_ms":41,"dir":"c2a","raw":"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/sandbox/demo\",\"mcpServers\":[]}}"}
+{"seq":4,"t_ms":50,"dir":"a2c","raw":"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"sessionId\":\"s-demo\"}}"}
+{"seq":5,"t_ms":51,"dir":"c2a","raw":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s-demo\",\"prompt\":[{\"type\":\"text\",\"text\":\"Read /sandbox/demo/a.txt; not /sandbox/demo2 #1\\nplease\"}]}}"}
+{"seq":6,"t_ms":900,"dir":"a2c","raw":"{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s-demo\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"Looking in /sandbox/demo. Home is /sandbox/home/notes\"}}}}"}
+{"seq":7,"t_ms":950,"dir":"err","raw":"demo agent: opening /sandbox/demo/a.txt"}
+{"seq":8,"t_ms":1800,"dir":"a2c","raw":"{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s-demo\",\"toolCall\":{\"toolCallId\":\"t1\",\"title\":\"Edit a.txt\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Allow\",\"kind\":\"allow_once\"},{\"optionId\":\"no\",\"name\":\"Reject\",\"kind\":\"reject_once\"}]}}"}
+{"seq":9,"t_ms":1805,"dir":"c2a","raw":"{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"no\"}}}"}
+{"seq":10,"t_ms":2700,"dir":"a2c","raw":"{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"stopReason\":\"end_turn\"}}"}
+{"seq":11,"t_ms":2701,"dir":"tap","event":"stdin_closed"}
+{"seq":12,"t_ms":2710,"dir":"tap","event":"exit","code":0,"signal":null}

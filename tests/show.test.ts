@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+
+const show = join(import.meta.dirname, "..", "tap", "show.ts");
+const turn = join(import.meta.dirname, "fixtures", "synthetic-turn.jsonl");
+const scratch = mkdtempSync(join(tmpdir(), "show-test-"));
+after(() => rmSync(scratch, { recursive: true }));
+
+const env = { ...process.env, HOME: "/sandbox/home" };
+const run = (...args: string[]) => spawnSync(process.execPath, [show, ...args], { encoding: "utf8", env });
+const file = (name: string, text: string) => {
+  writeFileSync(join(scratch, name), text);
+  return join(scratch, name);
+};
+
+test("default view: one short line per entry, without colour in a pipe", () => {
+  const { status, stdout } = run(turn);
+  const lines = stdout.trimEnd().split("\n");
+  assert.equal(status, 0);
+  assert.equal(lines.length, 13);
+  assert.ok(lines.every((line) => [...line].length <= 100 && !line.includes("\x1b")));
+  assert.match(lines[3]!, /C→A request +session\/new id=1 cwd=<cwd>$/);
+  assert.match(lines[6]!, /notification +session\/update agent_message_chunk "Looking in <cwd>\./);
+});
+
+test("both sides use id 0 at once: each reply gets the other side's request", () => {
+  const lines = run(turn).stdout.split("\n");
+  assert.match(lines[9]!, /C→A response +session\/request_permission id=0 selected no/);
+  assert.match(lines[10]!, /A→C response +session\/prompt id=0 stopReason=end_turn/);
+});
+
+test("cwd and home are replaced in every mode, only at a path boundary", () => {
+  const notes = file("paths.json", JSON.stringify({ "tap:start": "in /sandbox/demo" }));
+  for (const mode of [[], ["--full"], ["--mermaid"], ["--explain", notes]]) {
+    const { stdout } = run(turn, ...mode);
+    assert.doesNotMatch(stdout, /\/sandbox\/demo(?!2)|\/sandbox\/home/, mode.join(" "));
+  }
+  const all = run(turn, "--full").stdout;
+  assert.match(all, /"cwd": "<cwd>"/);
+  assert.match(all, /not \/sandbox\/demo2 #1/);
+  assert.match(all, /Home is ~\/notes/);
+});
+
+test("mermaid escapes the characters that would break a diagram", () => {
+  const { stdout } = run(turn, "--mermaid");
+  assert.match(stdout, /^sequenceDiagram\n/);
+  assert.match(stdout, /#lt;cwd#gt;\/a\.txt#59; not \/sandbox\/demo2 #35;1\\nplease/);
+  assert.equal(stdout.trimEnd().split("\n").length, 16);
+});
+
+test("explain puts each note under the first match and names unused keys", () => {
+  const notes = {
+    "response:session/prompt": "NOTE-END",
+    "notification:session/update:agent_message_chunk": "NOTE-CHUNK",
+    "request:session/cancel": "never",
+  };
+  const { status, stdout, stderr } = run(turn, "--explain", file("notes.json", JSON.stringify(notes)));
+  const lines = stdout.split("\n");
+  assert.equal(status, 1);
+  assert.match(stderr, /request:session\/cancel/);
+  assert.equal(lines[lines.findIndex((l) => l.includes("NOTE-END")) - 1]!.includes("stopReason"), true);
+  assert.equal(stdout.split("NOTE-CHUNK").length, 2);
+});
+
+test("a line that is not JSON is shown, and control characters are escaped", () => {
+  const trace = file("odd.jsonl", [
+    { seq: 0, t_ms: 0, dir: "a2c", raw: "oops \u001b[2J" },
+    { seq: 1, t_ms: 1, dir: "a2c", raw_b64: "//8=" },
+  ].map((e) => `${JSON.stringify(e)}\n`).join(""));
+  const { status, stdout } = run(trace);
+  assert.equal(status, 0);
+  assert.match(stdout, /not JSON +oops \\u\{1b\}\[2J\n/);
+  assert.match(stdout, /not UTF-8 +2 bytes/);
+});
+
+test("wrong usage exits 2 with one line", () => {
+  for (const args of [[], [turn, "--bogus"], [turn, "--explain"], [join(scratch, "none")]]) {
+    const { status, stderr } = run(...args);
+    assert.equal(status, 2);
+    assert.equal(stderr.trimEnd().split("\n").length, 1);
+  }
+});
+
+test("output closed early prints no stack trace", async () => {
+  const entry = { seq: 0, t_ms: 0, dir: "err", raw: "x".repeat(90) };
+  const long = file("long.jsonl", `${JSON.stringify(entry)}\n`.repeat(5000));
+  const child = spawn(process.execPath, [show, long], { env });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+  child.stdout.once("data", () => child.stdout.destroy());
+  const [code] = await once(child, "close");
+  assert.equal(code, 0);
+  assert.equal(stderr, "");
+});
