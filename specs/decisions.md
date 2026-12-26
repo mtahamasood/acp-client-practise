@@ -19,3 +19,4 @@ low-risk choices made for the owner, who can overrule any of them.
 | 2026-12-27 | Claude | Any Node from 24 up; CI uses 24 | Node 24 runs TypeScript directly, and forcing one version would add a tool to install |
 | 2026-12-27 | Claude | Lesson notes are keyed by message kind and method, not by frame number | Frame numbers can shift between runs. A note that matches nothing fails, so stale notes are caught |
 | 2026-12-27 | Claude | The client never picks an "always" permission option | It would grant more than the one action being asked about |
+| 2026-12-27 | Owner | The first push to the public repo is approved | Approved in chat |
