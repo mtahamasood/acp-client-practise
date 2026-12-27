@@ -1,6 +1,6 @@
 # Phase 1: the wire
 
-**Status:** building. Scope approved with the plan on 2026-12-27.
+**Status:** closed on 2026-12-27, tag `lesson-01`. Scope approved with the plan the same day.
 
 ## Goal
 
@@ -121,9 +121,9 @@ agent, tag `lesson-01`.
 
 ## Result
 
-Not closed: the size needs the owner's decision.
+Closed. The gate is green locally, in a clean clone and in CI.
 
-- **Size: 2,330 lines** (1,404 code and tools, 926 tests), over the cap of about 1,500. The review put the lowest
+- **Size: 2,330 lines** (1,404 code and tools, 926 tests), over the cap of about 1,500; the owner accepted this once. The review put the lowest
   sensible total at 1,950 to 2,000; its fixes then added more tests than its cuts removed. Getting to 1,500 means
   dropping a feature: the Mermaid view, the notes, or the lesson runner.
 - **Review** (Opus, of 0828e30): 1 blocker, 1 major, 16 minors. Both serious ones are fixed and were confirmed by running

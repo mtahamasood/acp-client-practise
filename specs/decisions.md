@@ -20,3 +20,4 @@ low-risk choices made for the owner, who can overrule any of them.
 | 2026-12-27 | Claude | Lesson notes are keyed by message kind and method, not by frame number | Frame numbers can shift between runs. A note that matches nothing fails, so stale notes are caught |
 | 2026-12-27 | Claude | The client never picks an "always" permission option | It would grant more than the one action being asked about |
 | 2026-12-27 | Owner | The first push to the public repo is approved | Approved in chat |
+| 2026-12-27 | Owner | Phase 1 closes at 2,330 lines, a one-time exception to the cap of about 1,500 | Approved in chat. About 550 lines are groundwork that later phases reuse; the cap stays for phase 2 |

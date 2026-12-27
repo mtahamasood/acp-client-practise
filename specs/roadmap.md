@@ -5,7 +5,7 @@ Answers*.
 
 | # | Lesson | You can explain at the end | Status |
 | --- | --- | --- | --- |
-| 1 | **The wire**: tap, viewer, a small raw client and the SDK's example agent. `initialize`, `session/new`, one prompt | The handshake, framing, and how one prompt becomes many updates and one `stopReason` | In progress |
+| 1 | **The wire**: tap, viewer, a small raw client and the SDK's example agent. `initialize`, `session/new`, one prompt | The handshake, framing, and how one prompt becomes many updates and one `stopReason` | Done (`lesson-01`) |
 | 2 | **The turn**: tool calls, permission, cancel; our scripted agent begins; manual mode | Two-way requests, matching ids, and the cancel rules (pending permissions answered `cancelled`, the prompt still answered) | Not started |
 | 3 | **What the client provides**: files, terminals, elicitation; the same run with capabilities switched off | What each client capability unlocks, and why the agent must not ask without it | Not started |
 | 4 | **What the agent provides**: list, load, resume and close sessions, config options, plans, slash commands; `acp-tck` joins the gate | Session life across restarts, and what conformance means | Not started |
